@@ -11,7 +11,7 @@ class PartnerController {
     async publicBranding({request, response}) {
         const partnerId = request.input('partner_id')
         const companySlug = request.input('company_slug') || Env.get('DEFAULT_COMPANY_SLUG')
-        let partnerQuery = Partner.query().select('partner_id', 'name', 'logo', 'company_slug')
+        let partnerQuery = Partner.query().select('partner_id', 'name', 'logo', 'company_slug', 'primary_color', 'primary_color_hover')
 
         if (partnerId) {
             partnerQuery = partnerQuery.where('partner_id', partnerId)
