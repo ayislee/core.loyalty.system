@@ -103,11 +103,12 @@ class MarketplaceFulfillmentService {
         return walk(payload)
     }
 
-    async getGoSendDistance (origin, destination, paymentType) {
+    async getGoSendDistance (storeId, origin, destination, paymentType) {
+        if (!Number.isSafeInteger(Number(storeId)) || Number(storeId) <= 0) return { upstreamFailed: false, distanceKm: null, payload: { error: 'Data toko tidak tersedia.' } }
         let response
         try {
             response = await axios.get(`${this.marketplaceCore}transaction/shipping/gosend/cost`, {
-                params: { origin, destination, paymentType },
+                params: { store_id: Number(storeId), origin, destination, paymentType },
                 timeout: this.requestTimeout
             })
         } catch (error) {
@@ -133,6 +134,7 @@ class MarketplaceFulfillmentService {
         const stores = await this.getStores(companySlug)
         if (!stores.length) throw new FulfillmentError('NO_STORE_WITHIN_RADIUS', 'Tidak ada toko yang dapat melayani alamat ini.')
         let distanceUnavailable = 0
+        let deliveryNotConfigured = 0
         let upstreamFailures = 0
         const distanceExceeded = []
         const candidates = []
@@ -147,9 +149,13 @@ class MarketplaceFulfillmentService {
                     : null)
             )
             if (!slug || !storeId || !coordinate) continue
-            const distance = await this.getGoSendDistance(coordinate, addressCoordinate, paymentType)
+            const distance = await this.getGoSendDistance(storeId, coordinate, addressCoordinate, paymentType)
             if (distance.upstreamFailed) { upstreamFailures += 1; continue }
-            if (distance.distanceKm === null) { distanceUnavailable += 1; continue }
+            if (distance.distanceKm === null) {
+                if (/GOSEND.*not configured|GOSEND.*tidak.*konfigurasi/i.test(`${distance.payload?.error || ''}`)) deliveryNotConfigured += 1
+                else distanceUnavailable += 1
+                continue
+            }
             if (distance.distanceKm > this.maxDistanceKm) {
                 distanceExceeded.push({
                     store_id: storeId,
@@ -177,6 +183,9 @@ class MarketplaceFulfillmentService {
             candidates.push({ store, storeId, storeSlug: slug, coordinate, distanceKm: distance.distanceKm, gosendPayload: distance.payload, menu, stockRemaining })
         }
         if (!candidates.length) {
+            if (deliveryNotConfigured && !distanceUnavailable && !upstreamFailures && !distanceExceeded.length) {
+                throw new FulfillmentError('SHIPPING_UNAVAILABLE', 'Pengiriman GoSend belum tersedia untuk toko ini.', 422)
+            }
             if (upstreamFailures && upstreamFailures === stores.length) throw new FulfillmentError('MARKETPLACE_UPSTREAM_ERROR', 'Gagal menghitung jarak pengiriman.', 502)
             if (distanceUnavailable && distanceUnavailable + upstreamFailures === stores.length) throw new FulfillmentError('GOSEND_DISTANCE_UNAVAILABLE', 'Jarak pengiriman belum tersedia untuk alamat ini.')
             if (distanceExceeded.length) {
@@ -216,9 +225,9 @@ class MarketplaceFulfillmentService {
             } : null
         }).filter(Boolean)
         if (unavailable.length) throw new FulfillmentError('INSUFFICIENT_STOCK', 'Stok produk berubah. Silakan tinjau ulang keranjang.', 409, { unavailable_items: unavailable })
-        const distance = await this.getGoSendDistance(coordinate, addressCoordinate, paymentType)
+        const distance = await this.getGoSendDistance(storeId, coordinate, addressCoordinate, paymentType)
         if (distance.upstreamFailed) throw new FulfillmentError('MARKETPLACE_UPSTREAM_ERROR', 'Gagal menghitung jarak pengiriman.', 502)
-        if (distance.distanceKm === null) throw new FulfillmentError('SHIPPING_UNAVAILABLE', 'Jasa pengiriman tidak tersedia untuk alamat ini.', 422)
+        if (distance.distanceKm === null) throw new FulfillmentError('SHIPPING_UNAVAILABLE', 'Pengiriman GoSend tidak tersedia untuk toko dan alamat ini.', 422)
         if (distance.distanceKm > this.maxDistanceKm) throw new FulfillmentError('SHIPPING_UNAVAILABLE', 'Alamat berada di luar jangkauan toko yang dipilih.', 422, { distance_km: distance.distanceKm, maximum_distance_km: this.maxDistanceKm })
         return { store, storeId, storeSlug, coordinate, distanceKm: distance.distanceKm, gosendPayload: distance.payload, menu }
     }

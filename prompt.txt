@@ -1,4 +1,4 @@
-Buatkan issue-complaint.md pada core.loyalty.system yang berisi perencanaan untuk nanti di implementasikan oleh jonior programmer atau ai model yang lebih murah
+Buatkan issue-delivery-company.md pada core.loyalty.system yang berisi perencanaan untuk nanti di implementasikan oleh jonior programmer atau ai model yang lebih murah
 
 ** struktur folder:
 1. core.loyalty.system = backend loyalty / proxy
@@ -8,19 +8,19 @@ Buatkan issue-complaint.md pada core.loyalty.system yang berisi perencanaan untu
 5. frontend-mediacartz-react = frontend marketplace untuk backend-mediacartz
 
 ** Scoop Perubahan:
-1. core.loyalty.system = backend loyalty / proxy
 4. backend-mediacartz = backend marketplace / MARKETPLACE_CORE
 5. frontend-mediacartz-react = frontend marketplace untuk backend-mediacartz
 
 ** Latar belakang:
-Saat ini saat konsumen telah menerima pesanan nya melalui kurir, konsumen diizinkan untuk komplain apabila pesanan nya tidak sesuai dengan batasan 1 jam semenjak kurir berhasil mengirimkan pesanan. complain konsumen dikirim melalui whatsapp ke nomor toko. 
-Masalahnya apabila konsumen melakukan komplain melalui whatsapp, tidak ada status bahwa transaksi itu sedang complain
+sekarang ini untuk gosend konfigurasinya ada di .env backend-mediacartz, artinya semua company menggunakan 1 service partner gosend. 
 
 ** Tujuan:
+jadikan configuasi GOSEND_WEBHOOK_AUTH_HEADER_VALUE melekat di company sehingga tagihan gosend dibebankan ke company bukan ke platform
 
 ** Planning nya adalah:
-1. Pada saat konsumen melakukan komplain, status transaksi ubah menjadi 'complaint'. 
-2. untuk tansaksi yang berstatus 'complaint' pada frontend-mediacartz-react, di dashboard/retail/transaksi, pada kolom aksi tambahkan terima dan tolak
+1. pindahkan konfigurasi GOSEND_WEBHOOK_AUTH_HEADER_VALUE ke company seperti halnya 
+2. pada frontend-mediacartz-react, /dashboard/company, ada action tambahkan Delivery yang apabila di klik keluar popup delivery methode yang tersedia
+3. setting WEBHOOK_AUTH_HEADER_VALUE ada di bagian delivery methode GOSEND 
 
 
 **  buat issue secara detail termasuk kira-kira apa saja file yang harus di modifikasi atau di create

@@ -1012,6 +1012,11 @@ Middleware group: `auth:phone`, `auth:email`
 - Body: `quote_token` dan optional `client_request_id`.
 - Core memverifikasi token dan mengulang validasi alamat, jarak GoSend, serta stok sebelum membuat tepat satu order. Kode error utama: `QUOTE_EXPIRED`, `FULFILLMENT_CHANGED`, dan `MARKETPLACE_ORDER_FAILED`.
 
+### GET `/api/v1/member/transaction/shipping/gosend/cost`
+- Query: `store_id` (ID toko marketplace, wajib), `origin` dan `destination` (`lat,lng`), serta `paymentType` (angka).
+- Core meneruskan `store_id` ke marketplace. Marketplace menentukan credential GoSend dari company pemilik toko dan menolak origin yang tidak cocok dengan koordinat toko.
+- Pada quote, core mengirim `store_id` masing-masing kandidat toko. Saat commit, core memeriksa ulang toko yang dipilih. Company tanpa konfigurasi GoSend aktif tidak menghasilkan estimasi yang bisa dipilih.
+
 ### GET `/api/v1/member/profile`
 - Controller: `MemberController.profile`
 - Response:

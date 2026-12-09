@@ -505,9 +505,24 @@ class ProductController {
             if (defaultStore && !stores.some((store) => `${store?.store_slug || store?.slug || ''}` === `${Env.get('DEFAULT_STORE_SLUG')}`)) {
                 stores.unshift(defaultStore)
             }
+            let fulfillmentStore = null
+            if (store_slug) {
+                try {
+                    fulfillmentStore = await MemberStoreService.findBySlug(store_slug, activeCompanySlug)
+                } catch (error) {
+                    fulfillmentStore = null
+                }
+            }
             return response.json({
                 status: true,
                 data: payload,
+                fulfillment_store: fulfillmentStore ? {
+                    store_id: fulfillmentStore.store_id,
+                    store_slug: fulfillmentStore.store_slug,
+                    store_name: fulfillmentStore.store_name,
+                    store_address: fulfillmentStore.store_address,
+                    store_coordinate: fulfillmentStore.store_coordinate
+                } : null,
                 default_store_slug: Env.get('DEFAULT_STORE_SLUG'),
                 stores
             })
@@ -643,6 +658,13 @@ class ProductController {
                 status: true,
                 store_slug: resolved.storeSlug,
                 store_name: resolved.store.store_name || resolved.store.name || resolved.storeSlug,
+                fulfillment_store: {
+                    store_id: resolved.store.store_id,
+                    store_slug: resolved.storeSlug,
+                    store_name: resolved.store.store_name || resolved.store.name || resolved.storeSlug,
+                    store_address: resolved.store.store_address || null,
+                    store_coordinate: resolved.store.store_coordinate || null
+                },
                 ...pagination
             })
         } catch (error) {
@@ -917,10 +939,21 @@ class ProductController {
         }
 
         try {
-            const reviews = await ProductReview.query()
-                .where('item_id', item_id)
-                .orderBy('created_at', 'desc')
-                .fetch()
+            const reviews = await Database
+                .from('product_reviews as review')
+                .leftJoin('members as member', 'review.member_id', 'member.member_id')
+                .where('review.item_id', item_id)
+                .orderBy('review.created_at', 'desc')
+                .select(
+                    'review.review_id',
+                    'review.item_id',
+                    'review.member_id',
+                    'review.rating',
+                    'review.comment',
+                    'review.created_at',
+                    'member.firstname as reviewer_firstname',
+                    'member.lastname as reviewer_lastname'
+                )
 
             const agg = await Database
                 .from('product_reviews')
@@ -932,7 +965,7 @@ class ProductController {
             return response.json({
                 status: true,
                 data: {
-                    reviews: reviews.toJSON(),
+                    reviews,
                     average: agg && agg.avg_rating ? Number(agg.avg_rating) : 0,
                     total: agg && agg.total ? Number(agg.total) : 0
                 }

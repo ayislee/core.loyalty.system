@@ -22,9 +22,8 @@ Tidak ada perubahan UI yang diperlukan pada `client.loyalty.system`: tombol/form
 
 1. Saat konsumen membuat complaint, status utama transaksi berubah menjadi `complaint`.
 2. Toko dapat mengenali complaint pada daftar transaksi retail.
-3. Pada `/dashboard/retail/transaksi`, transaksi berstatus `complaint` mempunyai aksi **Complaint Terima**, **Selesaikan Transaksi**, dan **Batalkan Transaksi**.
-4. Setiap aksi toko mengubah status transaksi sesuai aturan bisnis dan tercatat dalam audit/history.
-5. Perubahan ke status `completed` atau `rejected` menjalankan notifikasi dan dampak bisnis existing, termasuk pemberian/pembatalan point, refund bila memang dipicu oleh alur reject, serta proses terkait lainnya.
+3. Pada `/dashboard/retail/transaksi`, transaksi berstatus `complaint` mempunyai aksi **Complaint Terima** dan **Complaint Tolak**.
+4. Keputusan toko tersimpan, dapat diaudit, dan tidak mengubah saldo/refund/poin secara otomatis.
 
 ## Kondisi saat ini
 
@@ -56,26 +55,22 @@ Tambahkan nilai approval status baru: `complaint`.
 - Tetap simpan `customer_receive_confirmation_status = complained` sebagai jejak proses konfirmasi penerimaan oleh pelanggan.
 - Jangan masukkan transaksi `complaint` ke proses auto-complete pengiriman.
 
-### Aksi complaint oleh toko dan transisi status
+### Keputusan complaint oleh toko
 
-Ketika complaint baru dibuat, status utama transaksi adalah `complaint`. Dashboard hanya menampilkan tiga aksi berikut selama status masih `complaint`.
+Tambahkan data keputusan complaint yang terpisah dari status utama transaksi:
 
-| Aksi dashboard | Status transaksi sesudah aksi | Maksud |
+| Field | Nilai | Kegunaan |
 | --- | --- | --- |
-| **Complaint Terima** | `preparing_items` | Toko menerima complaint dan akan menyiapkan tindak lanjut pesanan. |
-| **Selesaikan Transaksi** | `completed` | Toko menyatakan transaksi selesai. |
-| **Batalkan Transaksi** | `rejected` | Toko membatalkan transaksi complaint. |
+| `complaint_resolution_status` | `pending`, `accepted`, `rejected` | Hasil keputusan toko |
+| `complaint_resolution_note` | teks/null | Catatan toko ketika menerima/menolak |
+| `complaint_resolved_datetime` | datetime/null | Waktu keputusan dibuat |
+| `complaint_resolved_by_user_id` | integer/null | Pengguna dashboard yang mengambil keputusan |
 
-Simpan audit keputusan complaint agar riwayat tetap dapat ditelusuri, minimal catatan tindakan, catatan toko, waktu, dan pengguna dashboard yang melakukan aksi. Kolom yang direkomendasikan pada tabel `transaction`:
+Ketika complaint baru dibuat, resolution bernilai `pending`. Tombol **Terima** dan **Tolak** hanya tersedia ketika bernilai `pending`.
 
-| Field | Kegunaan |
-| --- | --- |
-| `complaint_action` | `accepted`, `completed`, atau `cancelled` sebagai riwayat keputusan terakhir |
-| `complaint_resolution_note` | Catatan toko ketika menjalankan aksi |
-| `complaint_resolved_datetime` | Waktu tindakan dilakukan |
-| `complaint_resolved_by_user_id` | Pengguna dashboard pelaksana tindakan |
+Status utama transaksi tetap `complaint` setelah toko menerima atau menolak complaint. Dashboard menampilkan hasil resolusi sebagai badge tambahan, misalnya `Complaint — Diterima` atau `Complaint — Ditolak`. Dengan pola ini, complaint tidak otomatis dianggap selesai sebagai transaksi, tidak otomatis memicu refund, dan tidak salah dipetakan menjadi `approved`, `completed`, atau `rejected` transaksi.
 
-Status `completed` dan `rejected` **wajib** diproses melalui service/handler transaksi existing, bukan sekadar update kolom status. Hal ini agar seluruh side effect existing tetap berjalan: notifikasi, pemberian atau penyesuaian point, refund bila berlaku, stok, riwayat transaksi, dan proses pembayaran terkait.
+> Tindak lanjut finansial (refund, pengiriman ulang, pembatalan, atau pengembalian poin) berada di luar scope issue ini. Bila diperlukan, buat issue terpisah yang mendefinisikan konsekuensi setiap keputusan complaint.
 
 ## Rencana perubahan per repository
 
@@ -111,7 +106,7 @@ Marketplace Core adalah pemilik status transaksi, data complaint, serta audit ke
 
 | File | Perubahan |
 | --- | --- |
-| **Buat** migration baru di `database/migrations/` | Tambahkan kolom audit tindakan complaint pada tabel `transaction`: `complaint_action`, `complaint_resolution_note`, `complaint_resolved_datetime`, dan `complaint_resolved_by_user_id`. Beri index yang diperlukan untuk daftar/filter complaint. Jangan mengubah migration lama. |
+| **Buat** migration baru di `database/migrations/` | Tambahkan empat kolom resolution complaint pada tabel `transaction`: `complaint_resolution_status`, `complaint_resolution_note`, `complaint_resolved_datetime`, dan `complaint_resolved_by_user_id`. Beri index pada `complaint_resolution_status` bila daftar transaksi akan memfilter complaint. Jangan mengubah migration lama. |
 | `app/Models/Transaction.js` | Pastikan kolom baru dapat dibaca/disimpan sesuai pola model yang sudah ada. |
 | `app/Helpers/Utility.js` | Tambahkan `{ status_id: 11, status_name: 'complaint' }` pada `getApprovalStatus`. Periksa seluruh pemakaian daftar status agar status baru tidak dianggap tidak valid. |
 
@@ -119,11 +114,11 @@ Marketplace Core adalah pemilik status transaksi, data complaint, serta audit ke
 
 | File | Perubahan |
 | --- | --- |
-| `app/Services/TransactionService.js` | Ubah `markRetailCourierComplain` agar: memvalidasi transaksi memang telah delivered dan masih dalam jendela complaint; mengubah `transaction_approve_status` ke `complaint`; menetapkan `customer_receive_confirmation_status = complained`; menyimpan catatan complaint; serta menulis riwayat status transaksi/audit dengan helper yang sudah digunakan aplikasi. Operasi harus idempotent: complaint berulang tidak membuat riwayat atau notifikasi ganda. |
+| `app/Services/TransactionService.js` | Ubah `markRetailCourierComplain` agar: memvalidasi transaksi memang telah delivered dan masih dalam jendela complaint; mengubah `transaction_approve_status` ke `complaint`; menetapkan `customer_receive_confirmation_status = complained`; menyimpan catatan, waktu, dan resolution awal `pending`; serta menulis riwayat status transaksi/audit dengan helper yang sudah digunakan aplikasi. Operasi harus idempotent: complaint berulang tidak membuat riwayat atau notifikasi ganda. |
 | `app/Controllers/Http/TransactionController.js` | Method `putCustomerComplain` mengembalikan transaksi terbaru termasuk status complaint dan metadata resolusi. |
 | `start/routes/client.js` | Pertahankan route existing `PUT /transaction/number/:transaction_number/complain`. Pastikan middleware pencarian transaksi dan otorisasi yang berlaku tidak dapat dilewati. |
 
-#### Aksi toko: Complaint Terima, Selesaikan Transaksi, dan Batalkan Transaksi
+#### Aksi toko: Terima dan Tolak
 
 Tambahkan endpoint dashboard marketplace, mengikuti pola route dan middleware admin/retail yang sudah dipakai untuk aksi transaksi lain.
 
@@ -131,27 +126,24 @@ Rekomendasi endpoint:
 
 | Method | Endpoint | Fungsi |
 | --- | --- | --- |
-| `PUT` | `/transaction/:transaction_id/complaint/accept` | Menerima complaint dan mengubah status ke `preparing_items` |
-| `PUT` | `/transaction/:transaction_id/complaint/complete` | Menyelesaikan transaksi complaint ke `completed` |
-| `PUT` | `/transaction/:transaction_id/complaint/cancel` | Membatalkan transaksi complaint ke `rejected` |
+| `PUT` | `/transaction/:transaction_id/complaint/accept` | Menerima complaint pending |
+| `PUT` | `/transaction/:transaction_id/complaint/reject` | Menolak complaint pending |
 
-Ketiga endpoint harus:
+Kedua endpoint harus:
 
 1. Memastikan pengguna dashboard memiliki akses ke toko pemilik transaksi.
-2. Menerima `complaint_resolution_note`; catatan sangat dianjurkan untuk semua aksi dan wajib untuk pembatalan bila kebijakan produk menetapkannya.
-3. Hanya mengizinkan status utama `complaint`.
-4. Mengisi metadata tindakan complaint dan menulis audit/history.
-5. Menolak request kedua setelah status tidak lagi `complaint` dengan respons konflik yang jelas.
-6. Untuk **Complaint Terima**, gunakan mekanisme transisi yang sah ke `preparing_items`.
-7. Untuk **Selesaikan Transaksi**, gunakan method/service existing yang menyelesaikan transaksi agar notifikasi, pemberian point, receipt, settlement, dan side effect `completed` tetap berjalan.
-8. Untuk **Batalkan Transaksi**, gunakan method/service existing yang menolak transaksi agar notifikasi, refund, penyesuaian point, stok, dan side effect `rejected` tetap berjalan sesuai aturan existing.
+2. Menerima `complaint_resolution_note` (opsional untuk terima, wajib atau sangat dianjurkan untuk tolak sesuai kebijakan produk).
+3. Hanya mengizinkan status utama `complaint` dan resolution `pending`.
+4. Mengisi metadata keputusan dan menulis audit/history.
+5. Menolak request kedua setelah sudah diterima/ditolak dengan respons konflik yang jelas.
+6. Tidak otomatis melakukan refund, pembatalan pembayaran, pengembalian stok, atau pengiriman point.
 
 File yang kemungkinan dimodifikasi/dibuat:
 
 | File | Perubahan |
 | --- | --- |
 | `app/Controllers/Http/TransactionController.js` | Tambahkan handler keputusan complaint atau gunakan controller khusus bila pola project lebih sesuai. |
-| `app/Services/TransactionService.js` | Buat method terpusat seperti `resolveRetailCourierComplaint` agar validasi status, locking, audit, dan transisi action konsisten. Method ini harus mendelegasikan alur `completed` dan `rejected` ke service existing, bukan menulis status langsung. |
+| `app/Services/TransactionService.js` | Buat method terpusat seperti `resolveRetailCourierComplaint` agar validasi status, locking, audit, dan update konsisten. |
 | `start/routes/` (file route dashboard transaksi yang relevan) | Daftarkan endpoint accept/reject beserta middleware auth dan pembatasan akses toko. Jangan letakkan endpoint dashboard pada `start/routes/client.js`. |
 | `app/Validators/` | Buat validator request resolusi complaint bila project menggunakan validator untuk route admin. |
 | `app/Middleware/` | Gunakan middleware scope toko existing; buat baru hanya bila middleware existing tidak dapat membatasi transaksi ke toko pengguna. |
@@ -173,19 +165,18 @@ Tambahkan filter status `complaint` jika filter approval status dashboard menggu
 
 | File | Perubahan |
 | --- | --- |
-| `src/dashboard/pages/Retail/Transaksi.js` | Tampilkan label/badge `Complaint` di daftar transaksi. Pada kolom aksi, tampilkan tombol **Complaint Terima**, **Selesaikan Transaksi**, dan **Batalkan Transaksi** hanya untuk transaksi berstatus `complaint`. Setelah aksi sukses, refresh data tabel. |
+| `src/dashboard/pages/Retail/Transaksi.js` | Tampilkan label/badge `Complaint` di daftar transaksi. Pada kolom aksi, tampilkan tombol **Terima** dan **Tolak** hanya untuk transaksi dengan status `complaint` dan resolution `pending`. Setelah aksi sukses, refresh data tabel. |
 | `src/dashboard/pages/Retail/modal/modal.detailTransaksi.js` | Tampilkan panel complaint berisi catatan konsumen, waktu complaint, status resolusi, catatan toko, dan pengguna/waktu pengambil keputusan bila tersedia. |
-| File service/API request dashboard yang dipakai halaman transaksi | Tambahkan method untuk endpoint accept, complete, dan cancel complaint, mengikuti konfigurasi base URL dan token dashboard yang sudah ada. |
-| Komponen status/utility dashboard bila ada | Tambahkan mapping warna dan label `complaint`, serta gunakan label status transaksi terbaru setelah action berhasil. |
+| File service/API request dashboard yang dipakai halaman transaksi | Tambahkan method untuk endpoint accept dan reject complaint, mengikuti konfigurasi base URL dan token dashboard yang sudah ada. |
+| Komponen status/utility dashboard bila ada | Tambahkan mapping warna dan label `complaint`; jangan gunakan label `rejected` untuk complaint yang ditolak toko. |
 
 #### Perilaku UI
 
-1. Klik **Complaint Terima** meminta konfirmasi dan catatan toko, kemudian memanggil endpoint accept dan menampilkan status `preparing_items` setelah berhasil.
-2. Klik **Selesaikan Transaksi** meminta konfirmasi, kemudian memanggil endpoint complete dan menampilkan status `completed` setelah berhasil.
-3. Klik **Batalkan Transaksi** meminta konfirmasi dan catatan alasan toko, kemudian memanggil endpoint cancel dan menampilkan status `rejected` setelah berhasil.
-4. Selama request berjalan, seluruh tombol aksi pada transaksi tersebut dinonaktifkan untuk mencegah tindakan ganda.
-5. Sesudah berhasil, modal/tabel menampilkan status terbaru dan tidak lagi menampilkan aksi complaint.
-6. Jika backend menolak aksi karena sudah diproses pengguna lain, tampilkan pesan lalu refresh transaksi.
+1. Klik **Terima** meminta konfirmasi dan opsi catatan toko, kemudian memanggil endpoint accept.
+2. Klik **Tolak** meminta konfirmasi dan catatan alasan toko sesuai aturan validator.
+3. Selama request berjalan, tombol aksi dinonaktifkan untuk mencegah keputusan ganda.
+4. Sesudah berhasil, modal/tabel menampilkan hasil resolusi dan tidak lagi menampilkan tombol aksi.
+5. Jika backend menolak aksi karena sudah diproses pengguna lain, tampilkan pesan lalu refresh transaksi.
 
 ## Data dan alur target
 
@@ -193,11 +184,10 @@ Tambahkan filter status `complaint` jika filter approval status dashboard menggu
 Konsumen complaint
   -> Client Loyalty: PUT /member/transaction/complain
   -> Core Loyalty: validasi kepemilikan + proxy
-  -> Marketplace Core: status transaksi = complaint, audit tercatat
-  -> Marketplace Dashboard: tampilkan Complaint + tiga aksi penanganan
-  -> Complaint Terima: status = preparing_items
-  -> Selesaikan Transaksi: status = completed + side effect existing
-  -> Batalkan Transaksi: status = rejected + side effect existing
+  -> Marketplace Core: status transaksi = complaint, resolution = pending, audit tercatat
+  -> Marketplace Dashboard: tampilkan Complaint + tombol Terima/Tolak
+  -> Marketplace Core: simpan accepted/rejected + catatan + pengguna + waktu
+  -> Marketplace Dashboard: refresh dan tampilkan hasil resolusi
 ```
 
 ## Skenario yang harus diuji
@@ -209,19 +199,16 @@ Pengimplementasi cukup menyiapkan pengujian sesuai pola repository masing-masing
 3. Complaint berhasil mengubah status utama transaksi menjadi `complaint`, mengisi metadata complaint, dan membuat audit/history satu kali.
 4. Request complaint ulang tidak menduplikasi history atau mengubah keputusan complaint yang sudah ada.
 5. Transaksi `complaint` tidak di-auto-complete oleh worker pengiriman.
-6. Pengguna dashboard toko yang berhak melihat transaksi complaint dan dapat menjalankan tiga aksi complaint.
+6. Pengguna dashboard toko yang berhak melihat transaksi complaint dan dapat menerima/menolak complaint pending.
 7. Pengguna dari toko lain tidak dapat melihat atau memutuskan complaint tersebut.
-8. Complaint Terima mengubah status menjadi `preparing_items` dan menyimpan audit/catatan/pengguna/waktu.
-9. Selesaikan Transaksi menjalankan alur `completed` existing, termasuk notifikasi dan pemberian point/side effect terkait yang memang berlaku.
-10. Batalkan Transaksi menjalankan alur `rejected` existing, termasuk notifikasi, refund, penyesuaian point, stok, dan side effect terkait yang memang berlaku.
-11. Aksi kedua setelah transaksi tidak lagi `complaint` ditolak.
-12. Daftar dan detail `/dashboard/retail/transaksi` menampilkan status terbaru dengan benar setelah refresh.
+8. Terima/tolak menyimpan hasil, catatan, pengguna, dan waktu; aksi kedua ditolak.
+9. Daftar dan detail `/dashboard/retail/transaksi` menampilkan status dan hasil resolusi dengan benar setelah refresh.
+10. Tidak ada refund, perubahan saldo, pengembalian stok, atau perubahan point otomatis hanya karena complaint diterima/ditolak.
 
 ## Kriteria selesai
 
 - Complaint customer terlihat sebagai status `complaint` pada transaksi Marketplace.
-- Toko dapat menjalankan Complaint Terima, Selesaikan Transaksi, atau Batalkan Transaksi dari dashboard retail saat status masih `complaint`.
-- Tindakan dapat ditelusuri melalui data transaksi/audit.
+- Toko dapat mengambil satu keputusan Terima atau Tolak dari dashboard retail.
+- Keputusan dapat ditelusuri melalui data transaksi/audit.
 - Scope toko dan kepemilikan member tetap terproteksi di backend.
 - Complaint tidak lagi tersamarkan sebagai `courier_process` dan tidak otomatis diselesaikan oleh worker delivery.
-- Transisi ke `completed` dan `rejected` menjalankan notifikasi serta side effect bisnis existing.

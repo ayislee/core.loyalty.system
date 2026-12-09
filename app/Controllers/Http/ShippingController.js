@@ -52,9 +52,14 @@ class ShippingController {
         const isLatLong = (value) => /^-?\d+(\.\d+)?,-?\d+(\.\d+)?$/.test(value)
 
         const params = {
+            store_id: Number(query.store_id),
             origin: normalizeCoordinate(query.origin),
             destination: normalizeCoordinate(query.destination),
             paymentType: query.paymentType
+        }
+
+        if (!Number.isSafeInteger(params.store_id) || params.store_id <= 0) {
+            return response.status(400).json({ error: 'store_id is required and must be a positive integer' })
         }
 
         if (!isLatLong(params.origin)) {
@@ -71,6 +76,9 @@ class ShippingController {
 
         try {
             const res = await axios.get(Env.get('MARKETPLACE_CORE') + 'transaction/shipping/gosend/cost', { params })
+            if (res.data?.error || res.data?.status === false) {
+                return response.status(422).json({ error: res.data.error || res.data.message || 'Pengiriman GoSend tidak tersedia untuk toko ini.' })
+            }
             return response.json(res.data)
         } catch (error) {
             if (error.response && error.response.data) {
